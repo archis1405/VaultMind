@@ -17,6 +17,8 @@ export interface StoredChunk {
   /** 1-based page number for PDF chunks. */
   page?: number;
   text: string;
+  /** Text actually embedded/indexed: provenance header + `text`. See `retrieval/indexText`. */
+  indexText?: string;
   headingPath: string[];
   tokenCount: number;
   embedding: Float32Array;
@@ -39,6 +41,12 @@ export interface EmbedderMeta {
   model: string;
   backend: EmbedderBackend;
   dimension: number;
+  /**
+   * INDEX_FORMAT_VERSION at build time. Absent on indexes written before the
+   * field existed (treated as version 1). A mismatch means the stored embeddings
+   * were computed from differently-shaped input text, so they must be rebuilt.
+   */
+  indexVersion?: number;
 }
 
 /** BYOK settings, stored under meta["settings"]. Never leaves the browser except to OpenRouter. */

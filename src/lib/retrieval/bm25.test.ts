@@ -12,17 +12,22 @@ const corpus: BM25Doc[] = [
 describe("BM25", () => {
   const bm25 = new BM25(corpus);
 
-  test("a term unique to one doc ranks that doc first", () => {
-    // "cat" appears only in d1 ("cats" in d3 is a different token — no stemming).
+  test("stemming lets a singular query match a plural document", () => {
+    // "cats" in d3 stems to "cat", so both docs match; equal stats → id order.
     const results = bm25.search("cat");
-    expect(results[0].id).toBe("d1");
-    expect(results.map((r) => r.id)).not.toContain("d3");
+    expect(results.map((r) => r.id)).toEqual(["d1", "d3"]);
+  });
+
+  test("a term unique to one doc ranks that doc first", () => {
+    const results = bm25.search("mat");
+    expect(results.map((r) => r.id)).toEqual(["d1"]);
   });
 
   test("shorter document wins on equal term frequency (length normalization)", () => {
-    // "dog" is in d2 (len 6) and d4 (len 9), both tf=1 → shorter d2 scores higher.
+    // "dog" is in d2/d3 (len 6) and d4 (len 9), all tf=1 → the shorter docs win,
+    // and tie with each other, so d4 must come last.
     const results = bm25.search("dog");
-    expect(results.map((r) => r.id)).toEqual(["d2", "d4"]);
+    expect(results.map((r) => r.id)).toEqual(["d2", "d3", "d4"]);
   });
 
   test("equal scores break ties deterministically by id", () => {
@@ -33,7 +38,7 @@ describe("BM25", () => {
   });
 
   test("IDF rewards rarer terms", () => {
-    expect(bm25.idf("fox")).toBeGreaterThan(bm25.idf("the")); // df 1 vs df 3
+    expect(bm25.idf("fox")).toBeGreaterThan(bm25.idf("dog")); // df 1 vs df 3
   });
 
   test("multi-term query sums contributions across terms", () => {
@@ -47,6 +52,12 @@ describe("BM25", () => {
   });
 
   test("topK truncates the ranked list", () => {
-    expect(bm25.search("the", 1)).toHaveLength(1);
+    expect(bm25.search("dog")).toHaveLength(3);
+    expect(bm25.search("dog", 1)).toHaveLength(1);
+  });
+
+  test("a query of nothing but stopwords matches nothing", () => {
+    // Not a failure mode: the vector half of hybrid search still answers.
+    expect(bm25.search("what is the")).toEqual([]);
   });
 });

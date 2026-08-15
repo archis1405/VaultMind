@@ -26,7 +26,9 @@ export function buildChunkIndex(chunks: EmbeddedChunk[], options?: BM25Options):
     const id = chunkKey(c);
     byId.set(id, c);
     vectors.push({ id, embedding: c.embedding });
-    return { id, text: c.text };
+    // BM25 sees the same contextual text the embedding did, so a chunk stays
+    // findable by its note title / heading / tags and not just its own prose.
+    return { id, text: c.indexText ?? c.text };
   });
   return { bm25: new BM25(docs, options), vectors, byId };
 }

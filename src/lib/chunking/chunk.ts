@@ -37,13 +37,14 @@ export interface ChunkOptions {
 }
 
 /**
- * all-MiniLM-L6-v2 truncates inputs at 256 word-piece tokens. We default the
- * chunk target to 300 (per the project spec), which means the longest chunks
- * may be lightly truncated by the model. If you want zero truncation, drop
- * DEFAULT_TARGET_TOKENS to <= MINILM_MAX_TOKENS — it's a single constant.
+ * all-MiniLM-L6-v2 truncates inputs at 256 word-piece tokens. Chunks are not
+ * embedded bare — a provenance header (title › headings, tags) is prepended
+ * first (see `retrieval/indexText`) — so the target leaves ~50 tokens of room
+ * for that header and still lands under the model's cap. Raising it back toward
+ * 256 would silently truncate the tail of the longest chunks.
  */
 export const MINILM_MAX_TOKENS = 256;
-export const DEFAULT_TARGET_TOKENS = 300;
+export const DEFAULT_TARGET_TOKENS = 200;
 export const DEFAULT_OVERLAP_RATIO = 0.15;
 
 /**

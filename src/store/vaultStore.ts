@@ -18,6 +18,12 @@ import {
   type ChunkIndex,
   type HybridResult,
 } from "../lib/retrieval/search";
+import {
+  buildIndexText,
+  documentTitle,
+  frontmatterKeywords,
+  INDEX_FORMAT_VERSION,
+} from "../lib/retrieval/indexText";
 import { planIndex } from "../lib/storage/incremental";
 import { sha256Hex } from "../lib/storage/hash";
 import {
@@ -92,6 +98,12 @@ interface VaultState {
   indexWarnings: IndexWarning[];
   /** True when the current index was loaded from IndexedDB, not just built. */
   indexRestored: boolean;
+  /**
+   * True when the restored index was written by an older index-text format. It
+   * still searches, but with the pre-fix embeddings — rebuilding is what applies
+   * the improvement, so the UI prompts for it.
+   */
+  indexStale: boolean;
 
   // --- retrieval (Step 6) ---
   query: string;
@@ -116,6 +128,7 @@ interface VaultState {
 
 const storedToEmbedded = (c: StoredChunk): EmbeddedChunk => ({
   text: c.text,
+  indexText: c.indexText,
   tokenCount: c.tokenCount,
   headingPath: c.headingPath,
   notePath: c.notePath,
@@ -132,6 +145,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
   embeddedChunks: [],
   indexWarnings: [],
   indexRestored: false,
+  indexStale: false,
   query: "",
   searching: false,
 
@@ -207,9 +221,16 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         }),
       );
 
-      // A different model or embedding dimension makes stored vectors incompatible.
+      // A different model, dimension, or index-text format makes stored vectors
+      // incompatible — the last because embeddings computed from bare chunk text
+      // aren't comparable to ones computed with a provenance header.
       const prevMeta = await getEmbedderMeta(db);
-      if (prevMeta && (prevMeta.model !== EMBEDDING_MODEL || prevMeta.dimension !== info.dimension)) {
+      if (
+        prevMeta &&
+        (prevMeta.model !== EMBEDDING_MODEL ||
+          prevMeta.dimension !== info.dimension ||
+          (prevMeta.indexVersion ?? 1) !== INDEX_FORMAT_VERSION)
+      ) {
         await clearIndex(db);
       }
 
@@ -240,6 +261,8 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         sourceType: "note" | "pdf";
         page?: number;
         text: string;
+        /** What we embed + lexically index: `text` plus its provenance header. */
+        indexText: string;
         headingPath: string[];
         tokenCount: number;
         lastModified: number;
@@ -256,12 +279,18 @@ export const useVaultStore = create<VaultState>((set, get) => ({
       for (const path of notePaths) {
         const { note, hash } = noteByPath.get(path)!;
         metaByPath.set(path, { hash, lastModified: note.lastModified });
+        const title = documentTitle(path);
+        const keywords = frontmatterKeywords(note.frontmatter);
         chunkMarkdown(note.body).forEach((chunk, chunkIndex) =>
           pending.push({
             sourcePath: path,
             chunkIndex,
             sourceType: "note",
             text: chunk.text,
+            indexText: buildIndexText(
+              { title, headingPath: chunk.headingPath, keywords },
+              chunk.text,
+            ),
             headingPath: chunk.headingPath,
             tokenCount: chunk.tokenCount,
             lastModified: note.lastModified,
@@ -299,6 +328,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
           continue;
         }
 
+        const bookTitle = documentTitle(path);
         chunkPdfPages(pages).forEach((chunk, chunkIndex) =>
           pending.push({
             sourcePath: path,
@@ -306,6 +336,10 @@ export const useVaultStore = create<VaultState>((set, get) => ({
             sourceType: "pdf",
             page: chunk.page,
             text: chunk.text,
+            indexText: buildIndexText(
+              { title: bookTitle, headingPath: chunk.headingPath, page: chunk.page },
+              chunk.text,
+            ),
             headingPath: chunk.headingPath,
             tokenCount: chunk.tokenCount,
             lastModified: pdf.lastModified,
@@ -318,7 +352,8 @@ export const useVaultStore = create<VaultState>((set, get) => ({
       const embeddings =
         pending.length > 0
           ? await getEmbedder().embed(
-              pending.map((p) => p.text),
+              // Embed the contextual text, not the bare chunk — see retrieval/indexText.
+              pending.map((p) => p.indexText),
               (embedded, total) => set({ indexProgress: { phase: "embedding", embedded, total } }),
             )
           : [];
@@ -333,6 +368,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
           sourceType: p.sourceType,
           page: p.page,
           text: p.text,
+          indexText: p.indexText,
           headingPath: p.headingPath,
           tokenCount: p.tokenCount,
           embedding: embeddings[i],
@@ -363,6 +399,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         model: EMBEDDING_MODEL,
         backend: info.backend,
         dimension: info.dimension,
+        indexVersion: INDEX_FORMAT_VERSION,
       });
 
       const all = await getAllChunks(db);
@@ -371,6 +408,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         embeddedChunks: all.map(storedToEmbedded),
         embedderInfo: info,
         indexRestored: false,
+        indexStale: false,
         indexProgress: undefined,
         indexWarnings: warnings,
         _chunkIndex: undefined, // chunk set changed → invalidate cached retrieval index
@@ -438,6 +476,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
         embeddedChunks: all.map(storedToEmbedded),
         embedderInfo: { backend: meta.backend, dimension: meta.dimension },
         indexRestored: true,
+        indexStale: (meta.indexVersion ?? 1) !== INDEX_FORMAT_VERSION,
       });
     } catch {
       // A restore failure is non-fatal — the user can just rebuild.
@@ -457,6 +496,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
       indexSummary: undefined,
       indexWarnings: [],
       indexRestored: false,
+      indexStale: false,
       error: undefined,
       selectedNotePath: undefined,
       previewSource: undefined,

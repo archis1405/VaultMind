@@ -28,6 +28,7 @@ export function IndexPanel() {
   const info = useVaultStore((s) => s.embedderInfo);
   const embeddedChunks = useVaultStore((s) => s.embeddedChunks);
   const indexRestored = useVaultStore((s) => s.indexRestored);
+  const indexStale = useVaultStore((s) => s.indexStale);
   const buildIndex = useVaultStore((s) => s.buildIndex);
 
   const hasSources = notes.length > 0 || pdfs.length > 0;
@@ -96,6 +97,13 @@ export function IndexPanel() {
           {indexRestored && !hasSources && (
             <span className="block text-neutral-400">restored from disk — load the vault to update</span>
           )}
+        </p>
+      )}
+
+      {!indexing && indexStale && (
+        <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+          Search quality was improved. Load your vault and rebuild the index to pick it up — the
+          current one still uses the old embeddings.
         </p>
       )}
 

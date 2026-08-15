@@ -14,6 +14,12 @@ export interface EmbeddedChunk extends Chunk {
   sourceType: "note" | "pdf";
   /** 1-based page number for PDF chunks (undefined for notes). */
   page?: number;
+  /**
+   * The text this chunk was actually embedded and lexically indexed under: its
+   * provenance header plus `text` (see `retrieval/indexText`). Undefined for
+   * chunks written by an older index format — callers fall back to `text`.
+   */
+  indexText?: string;
   /** L2-normalized sentence embedding (384-dim for all-MiniLM-L6-v2). */
   embedding: Float32Array;
 }
