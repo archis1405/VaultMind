@@ -61,10 +61,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
     });
   },
 
+  // Trim on the way in: keys are pasted, and a stray newline or space rides
+  // straight into the `Authorization: Bearer …` header, where OpenRouter
+  // rejects it with an opaque 401 ("User not found.").
   setApiKey: async (key) => {
-    set({ apiKey: key });
+    const trimmed = key.trim();
+    set({ apiKey: trimmed });
     const db = await getDatabase();
-    await setSettings(db, { apiKey: key, model: get().model });
+    await setSettings(db, { apiKey: trimmed, model: get().model });
   },
 
   setModel: async (model) => {

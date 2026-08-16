@@ -10,10 +10,10 @@ export interface OpenRouterModel {
 
 /** A tiny fallback list if the live catalog can't be fetched (offline, etc.). */
 const FALLBACK_MODELS: OpenRouterModel[] = [
-  { id: "anthropic/claude-3.5-sonnet", name: "Claude 3.5 Sonnet" },
+  { id: "anthropic/claude-opus-5", name: "Claude Opus 5" },
+  { id: "anthropic/claude-sonnet-5", name: "Claude Sonnet 5" },
+  { id: "anthropic/claude-haiku-4.5", name: "Claude Haiku 4.5" },
   { id: "openai/gpt-4o-mini", name: "GPT-4o mini" },
-  { id: "google/gemini-flash-1.5", name: "Gemini Flash 1.5" },
-  { id: "meta-llama/llama-3.1-70b-instruct", name: "Llama 3.1 70B" },
 ];
 
 /**
@@ -52,14 +52,29 @@ export interface StreamChatOptions {
   signal?: AbortSignal;
 }
 
-/** Pull a human-readable message out of an OpenRouter error response body. */
+/**
+ * Pull a human-readable message out of an OpenRouter error response body.
+ *
+ * Auth and quota failures get an actionable suffix: OpenRouter answers an
+ * unrecognized key with the bare string "User not found.", which reads like an
+ * app bug rather than "your key is wrong".
+ */
 function parseError(body: string, status: number): string {
+  let message: string;
   try {
     const json = JSON.parse(body);
-    return json?.error?.message ?? `OpenRouter error ${status}`;
+    message = json?.error?.message ?? `OpenRouter error ${status}`;
   } catch {
-    return body || `OpenRouter error ${status}`;
+    message = body || `OpenRouter error ${status}`;
   }
+
+  if (status === 401 || status === 403) {
+    return `${message} — OpenRouter rejected your API key. Check it at openrouter.ai/keys and re-paste it in Settings.`;
+  }
+  if (status === 402) {
+    return `${message} — your OpenRouter account is out of credits.`;
+  }
+  return message;
 }
 
 /**

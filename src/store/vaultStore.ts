@@ -112,6 +112,12 @@ interface VaultState {
   /** Cached retrieval index + the chunk array it was built from (identity check). */
   _chunkIndex?: ChunkIndex;
   _chunkIndexSource?: EmbeddedChunk[];
+  /**
+   * The picked vault directory, kept so `buildIndex` can re-walk it. Without this
+   * the note list is frozen at pick time and files added afterwards are invisible
+   * to a rebuild. Not persisted — a page reload requires re-picking the vault.
+   */
+  _dirHandle?: FileSystemDirectoryHandle;
 
   loadVault: () => Promise<void>;
   buildIndex: () => Promise<void>;
@@ -169,6 +175,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     set({
       status: "ingesting",
       vaultName: dir.name,
+      _dirHandle: dir,
       notes: [],
       pdfs: [],
       error: undefined,
@@ -195,8 +202,7 @@ export const useVaultStore = create<VaultState>((set, get) => ({
    *   5. Reload all chunks from the DB into memory for retrieval.
    */
   buildIndex: async () => {
-    const { notes, pdfs } = get();
-    if (notes.length === 0 && pdfs.length === 0) return;
+    if (get().notes.length === 0 && get().pdfs.length === 0) return;
 
     set({
       status: "indexing",
@@ -205,6 +211,23 @@ export const useVaultStore = create<VaultState>((set, get) => ({
       indexWarnings: [],
       indexProgress: { phase: "loading-model", embedded: 0, total: 0 },
     });
+
+    // Re-walk the vault before diffing. The note list is otherwise frozen at the
+    // moment the directory was picked, so a note added afterwards would never be
+    // indexed — the rebuild would just report every known note as unchanged.
+    // A failed walk (permission revoked, folder moved) is non-fatal: fall back to
+    // the list captured at pick time rather than aborting the build.
+    const dir = get()._dirHandle;
+    if (dir) {
+      try {
+        const fresh = await ingestVault(dir);
+        set({ notes: fresh.notes, pdfs: fresh.pdfs });
+      } catch {
+        // keep the previously ingested notes/pdfs
+      }
+    }
+
+    const { notes, pdfs } = get();
 
     const db = await getDatabase();
     const pdfExtractor = new PdfExtractor();
@@ -504,5 +527,6 @@ export const useVaultStore = create<VaultState>((set, get) => ({
       searchResults: undefined,
       _chunkIndex: undefined,
       _chunkIndexSource: undefined,
+      _dirHandle: undefined,
     }),
 }));

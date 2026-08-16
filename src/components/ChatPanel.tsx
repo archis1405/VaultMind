@@ -33,6 +33,19 @@ function renderWithCitations(content: string, sources: Source[], onCite: (s: Sou
   });
 }
 
+/**
+ * The subset of retrieved sources the answer actually cited.
+ *
+ * Retrieval hands the model its whole top-K, but a given answer leans on two or
+ * three of them. Listing all eight buried the ones that mattered among notes the
+ * model never used — and when it cited nothing, the footer was pure noise.
+ */
+function citedSources(content: string, sources: Source[]): Source[] {
+  const cited = new Set<number>();
+  for (const match of content.matchAll(/\[(\d+)\]/g)) cited.add(Number(match[1]));
+  return sources.filter((s) => cited.has(s.n));
+}
+
 function Turn({ turn }: { turn: ChatTurn }) {
   const previewChunk = useVaultStore((s) => s.previewChunk);
 
@@ -47,6 +60,9 @@ function Turn({ turn }: { turn: ChatTurn }) {
   }
 
   const sources = turn.sources ?? [];
+  // Inline [n] chips resolve against the full set; the footer lists only what
+  // was cited. Skipped while streaming — the citation list isn't final yet.
+  const cited = turn.streaming ? [] : citedSources(turn.content, sources);
   return (
     <div className="flex flex-col gap-2">
       <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-bl-sm bg-neutral-100 px-3 py-2 text-sm dark:bg-neutral-900">
@@ -56,13 +72,13 @@ function Turn({ turn }: { turn: ChatTurn }) {
         {turn.streaming && turn.content && <span className="ml-0.5 animate-pulse">▋</span>}
       </div>
 
-      {!turn.streaming && sources.length > 0 && (
+      {cited.length > 0 && (
         <div className="max-w-[85%] space-y-1">
           <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-400">
             Sources
           </p>
           <div className="flex flex-wrap gap-1">
-            {sources.map((s) => (
+            {cited.map((s) => (
               <button
                 key={s.n}
                 type="button"
